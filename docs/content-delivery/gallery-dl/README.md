@@ -94,6 +94,7 @@ async def handle_gallery_dl_fallback(update: Update, context: ContextTypes.DEFAU
                 reply_parameters=reply_params,
                 supports_streaming=True,
                 **probe_video_metadata(video),
+                **preview_inputs(video),
             )
         return True
 

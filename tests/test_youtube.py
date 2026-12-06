@@ -354,6 +354,21 @@ class TestHandleYtmusicKeyword:
         assert context.user_data["_request_success"] is True
 
     @pytest.mark.asyncio
+    async def test_video_keyword_sends_preview(self):
+        """_send_format's reply_video must pass thumbnail+cover (site 2 of 2 in youtube.py)."""
+        update, context, _ = await self._run(
+            f"{self.URL} відео",
+            patch("platforms.youtube.download_video", return_value=True),
+            patch("platforms.youtube.preview_inputs",
+                  return_value={"thumbnail": "THUMB", "cover": "COVER"}),
+        )
+
+        update.message.reply_video.assert_called_once()
+        kwargs = update.message.reply_video.call_args[1]
+        assert kwargs.get("thumbnail") == "THUMB"
+        assert kwargs.get("cover") == "COVER"
+
+    @pytest.mark.asyncio
     async def test_both_keywords_send_video_then_audio(self):
         update, context, _ = await self._run(
             f"{self.URL} video audio",

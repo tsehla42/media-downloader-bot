@@ -10,7 +10,7 @@ from telegram.ext import ContextTypes
 from config import MAX_FILE_SIZE
 from downloader import download_video, download_audio
 from commands import get_caption_for_user
-from telegram_utils import typing_indicator, source_reply_parameters, probe_video_metadata
+from telegram_utils import typing_indicator, source_reply_parameters, probe_video_metadata, preview_inputs
 from utils import cleanup_file, find_downloaded_file, cleanup_video_files, make_video_tmp_path, parse_format_choice
 from messages import MSG_DOWNLOAD_FAILED, MSG_YTMUSIC_AUDIO_FAILED, MSG_YTMUSIC_VIDEO_FAILED, MSG_YTMUSIC_UNKNOWN_CHOICE, MSG_YTMUSIC_REQUEST_EXPIRED
 
@@ -58,6 +58,7 @@ async def _download_and_send_video(
             reply_parameters=reply_params,
             supports_streaming=True,
             **probe_video_metadata(downloaded),
+            **preview_inputs(downloaded),
         )
     if context:
         _store_download_metadata(context, "video", downloaded)
@@ -149,6 +150,7 @@ async def _send_format(
                             reply_parameters=reply_params,
                             supports_streaming=True,
                             **probe_video_metadata(downloaded),
+                            **preview_inputs(downloaded),
                         )
                     _store_download_metadata(context, "both", downloaded)
                     _log.info("ytmusic: video sent for %s", url)
@@ -300,7 +302,7 @@ async def ytmusic_callback(update, context: ContextTypes.DEFAULT_TYPE) -> None:
         except Exception:
             pass
 
-        tmp_id, output_path, base = make_video_tmp_path()
+        tmp_id, output_path, base = make_video_tmp_path(url, "youtube")
 
         reply_params = source_reply_parameters(msg_id, update)
 

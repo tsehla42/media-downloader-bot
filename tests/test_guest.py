@@ -1143,6 +1143,36 @@ class TestUploadToTelegramAudio:
         assert data["width"] == "1280"
         assert data["height"] == "720"
 
+    @pytest.mark.asyncio
+    async def test_video_upload_passes_thumbnail_cover(self):
+        """sendVideo must carry thumbnail+cover parts — above ~10MB Telegram
+        doesn't generate the chat preview frame itself."""
+        from guest import _upload_to_telegram
+
+        mock_response = MagicMock()
+        mock_response.json.return_value = {
+            "ok": True,
+            "result": {"video": {"file_id": "v"}},
+        }
+        mock_client = MagicMock()
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=None)
+        mock_client.post = AsyncMock(return_value=mock_response)
+
+        with patch("guest.httpx.AsyncClient", return_value=mock_client), \
+             patch("guest.STORAGE_CHANNEL_ID", "12345"), \
+             patch("config.BOT_TOKEN", "test-token"), \
+             patch("guest.extract_video_preview",
+                   return_value={"thumbnail": b"\xff\xd8t", "cover": b"\xff\xd8c"}), \
+             patch("builtins.open", MagicMock()):
+            await _upload_to_telegram("/tmp/some.mp4", "video")
+
+        files = mock_client.post.call_args[1]["files"]
+        assert files["thumbnail"][0] == "thumbnail.jpg"
+        assert files["thumbnail"][2] == "image/jpeg"
+        assert files["cover"][0] == "cover.jpg"
+        assert files["cover"][2] == "image/jpeg"
+
 
 class TestDownloadAudioUploadTitle:
     """_download_audio must pass the metadata title into the storage upload."""

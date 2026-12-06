@@ -1,9 +1,13 @@
 import io
 import os
+import shutil
+import subprocess
+import types
 import pytest
 import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch, call
 
+import telegram
 from telegram.constants import ChatAction
 from telegram_utils import typing_indicator, send_images
 
@@ -360,3 +364,93 @@ class TestSourceReplyParameters:
             "message_id": 42,
             "allow_sending_without_reply": True,
         }
+
+
+# ---------------------------------------------------------------------------
+# extract_video_preview / preview_inputs tests
+# ---------------------------------------------------------------------------
+
+def jpeg_dimensions(data: bytes) -> tuple[int, int]:
+    """Parse (width, height) from a JPEG's SOF marker — test-only helper."""
+    i = 2  # skip SOI
+    while i + 9 < len(data):
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        marker = data[i + 1]
+        if marker in (0xC0, 0xC1, 0xC2, 0xC3):  # SOF0..SOF3
+            h = int.from_bytes(data[i + 5:i + 7], "big")
+            w = int.from_bytes(data[i + 7:i + 9], "big")
+            return w, h
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            i += 2
+            continue
+        seg_len = int.from_bytes(data[i + 2:i + 4], "big")
+        i += 2 + seg_len
+    raise ValueError("no SOF marker found")
+
+
+def test_extract_video_preview_returns_both_jpegs(monkeypatch):
+    import telegram_utils
+    run = types.SimpleNamespace(returncode=0, stdout=b"\xff\xd8\xff\xe0fakejpeg")
+    monkeypatch.setattr(telegram_utils.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(telegram_utils.subprocess, "run", lambda *a, **k: run)
+    out = telegram_utils.extract_video_preview("/x/video.mp4")
+    assert out["thumbnail"].startswith(b"\xff\xd8")
+    assert out["cover"].startswith(b"\xff\xd8")
+
+
+def test_extract_video_preview_empty_when_ffmpeg_missing(monkeypatch):
+    import telegram_utils
+    monkeypatch.setattr(telegram_utils.shutil, "which", lambda _: None)
+
+    def boom(*a, **k):
+        raise AssertionError("must not run ffmpeg")
+
+    monkeypatch.setattr(telegram_utils.subprocess, "run", boom)
+    assert telegram_utils.extract_video_preview("/x/video.mp4") == {}
+
+
+def test_extract_video_preview_empty_on_ffmpeg_failure(monkeypatch):
+    import telegram_utils
+    monkeypatch.setattr(telegram_utils.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(telegram_utils.subprocess, "run",
+                        lambda *a, **k: types.SimpleNamespace(returncode=1, stdout=b""))
+    assert telegram_utils.extract_video_preview("/x/video.mp4") == {}
+
+
+def test_extract_video_preview_drops_oversize_thumbnail(monkeypatch):
+    import telegram_utils
+    big = b"\xff\xd8" + b"x" * 200_000  # 200 002 B > 195 000 guard, < 900 000 guard
+    run = types.SimpleNamespace(returncode=0, stdout=big)
+    monkeypatch.setattr(telegram_utils.shutil, "which", lambda _: "/usr/bin/ffmpeg")
+    monkeypatch.setattr(telegram_utils.subprocess, "run", lambda *a, **k: run)
+    out = telegram_utils.extract_video_preview("/x/video.mp4")
+    assert "thumbnail" not in out   # dropped by the 195 000 B guard
+    assert "cover" in out           # under the 900 000 B guard
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+def test_extract_video_preview_real_ffmpeg_portrait(tmp_path):
+    import telegram_utils
+    clip = tmp_path / "p.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi",
+         "-i", "testsrc2=duration=2:size=240x320:rate=10",
+         "-pix_fmt", "yuv420p", str(clip)],
+        check=True, capture_output=True)
+    out = telegram_utils.extract_video_preview(str(clip))
+    assert out["thumbnail"].startswith(b"\xff\xd8")
+    # both sides <= 320 for portrait input (the naive scale=320:-2 bug)
+    w, h = jpeg_dimensions(out["thumbnail"])
+    assert w <= 320 and h <= 320
+
+
+def test_preview_inputs_wraps_bytes_as_inputfile(monkeypatch):
+    import telegram_utils
+    monkeypatch.setattr(telegram_utils, "extract_video_preview",
+                        lambda p: {"thumbnail": b"\xff\xd8x"})
+    out = telegram_utils.preview_inputs("/x/video.mp4")
+    assert isinstance(out["thumbnail"], telegram.InputFile)
+    assert out["thumbnail"].filename == "thumbnail.jpg"
+    assert "cover" not in out

@@ -7,7 +7,7 @@ import os
 import shutil
 import subprocess
 from contextlib import asynccontextmanager
-from telegram import InputMediaPhoto
+from telegram import InputFile, InputMediaPhoto
 from telegram.constants import ChatAction
 
 from auth import is_group_chat
@@ -69,6 +69,53 @@ def probe_video_metadata(path: str) -> dict:
         except (ValueError, TypeError):
             pass
     return meta
+
+
+# Bot API thumbnail: JPEG, both sides <=320 px, <200 kB (guard 195 000).
+# cover: no documented pixel limit — cap 1280 px, guard 900 000 B. Over-guard
+# drops that image rather than risk an API rejection; the send never breaks.
+_PREVIEW_SPECS = (
+    ("thumbnail", 320, 195_000),
+    ("cover", 1280, 900_000),
+)
+
+
+def _extract_jpeg_frame(path: str, max_side: int) -> bytes | None:
+    """One ffmpeg frame fitted into max_side x max_side, as JPEG bytes."""
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        return None
+    vf = f"scale={max_side}:{max_side}:force_original_aspect_ratio=decrease"
+    for seek in ("1", "0"):
+        try:
+            result = subprocess.run(
+                [ffmpeg, "-v", "error", "-ss", seek, "-i", path,
+                 "-frames:v", "1", "-vf", vf, "-q:v", "6", "-f", "mjpeg", "-"],
+                capture_output=True,
+                timeout=10,
+            )
+        except (subprocess.TimeoutExpired, OSError):
+            return None
+        if result.returncode == 0 and result.stdout:
+            return result.stdout
+    return None
+
+
+def extract_video_preview(path: str) -> dict[str, bytes]:
+    """Extract thumbnail (<=320px, <195kB) and cover (<=1280px, <900kB) JPEG
+    frames via ffmpeg. Returns only the keys that succeeded; {} on any failure.
+    Never raises — callers omit preview kwargs when a key is missing."""
+    out: dict[str, bytes] = {}
+    for key, max_side, max_bytes in _PREVIEW_SPECS:
+        jpeg = _extract_jpeg_frame(path, max_side)
+        if jpeg is not None and len(jpeg) <= max_bytes:
+            out[key] = jpeg
+    return out
+
+
+def preview_inputs(path: str) -> dict[str, InputFile]:
+    """extract_video_preview() bytes wrapped as InputFile for PTB send sites."""
+    return {k: InputFile(v, f"{k}.jpg") for k, v in extract_video_preview(path).items()}
 
 
 def source_reply_parameters(message_id: int, update) -> dict:

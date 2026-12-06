@@ -6,6 +6,7 @@ guest_message update and replies via answerGuestQuery().
 """
 
 import asyncio
+import io
 import logging
 import os
 import time
@@ -31,7 +32,7 @@ from logging_config import (
 )
 from platforms import detect_platform, extract_domain
 from utils import extract_urls, cleanup_dir, cleanup_file, get_gallery_dl_domains, get_ytdlp_domains, parse_format_choice
-from telegram_utils import probe_video_metadata
+from telegram_utils import probe_video_metadata, extract_video_preview
 from cache import get_cached, store
 from downloader import (
     get_metadata,
@@ -477,7 +478,7 @@ async def _download_youtube(url: str) -> tuple[dict, str, float | None]:
         return _text_result(MSG_SIZE_LIMIT), "video", None
 
     thumbnail_url = metadata.get("thumbnail", "")
-    tmp_id, output_path, base = make_video_tmp_path()
+    tmp_id, output_path, base = make_video_tmp_path(url, detect_platform(url) or "")
 
     try:
         success = await asyncio.to_thread(download_video, url, output_path)
@@ -586,7 +587,7 @@ async def _ytdlp_generic_result(url: str) -> tuple[dict, str, float | None]:
         return _text_result(MSG_SIZE_LIMIT), "video", None
 
     thumbnail_url = metadata.get("thumbnail", "")
-    tmp_id, output_path, base = make_video_tmp_path()
+    tmp_id, output_path, base = make_video_tmp_path(url, detect_platform(url) or "")
 
     try:
         success = await asyncio.to_thread(download_video, url, output_path)
@@ -665,6 +666,10 @@ async def _upload_to_telegram(file_path: str, media_type: str, title: str = "") 
             with open(file_path, "rb") as f:
                 if media_type == "video":
                     files = {"video": f}
+                    # Chat preview: above ~10MB Telegram doesn't generate the
+                    # still frame itself — pass one extracted from the video.
+                    for key, jpeg in extract_video_preview(file_path).items():
+                        files[key] = (f"{key}.jpg", io.BytesIO(jpeg), "image/jpeg")
                 elif media_type == "photo":
                     files = {"photo": f}
                 elif media_type == "audio":

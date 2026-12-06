@@ -308,3 +308,45 @@ class TestCleanUrl:
 
         text = "https://www.youtube.com/watch?v=abc123&si=share"
         assert extract_urls(text) == ["https://www.youtube.com/watch?v=abc123"]
+
+
+# ---------------------------------------------------------------------------
+# make_video_tmp_path source-ID naming tests (added 2026-12-06)
+# ---------------------------------------------------------------------------
+
+import os
+import re
+
+from utils import DOWNLOAD_DIR
+
+
+def test_tmp_path_named_after_instagram_id():
+    tmp_id, output_path, base = make_video_tmp_path(
+        "https://www.instagram.com/reel/DgI576ZOe91/?utm_source=x", "instagram")
+    assert tmp_id.startswith("ig_DgI576ZOe91_")
+    assert output_path == os.path.join(DOWNLOAD_DIR, f"{tmp_id}.%(ext)s")
+    assert base == os.path.join(DOWNLOAD_DIR, tmp_id)
+
+
+def test_tmp_path_named_after_tiktok_id():
+    tmp_id, _, _ = make_video_tmp_path(
+        "https://www.tiktok.com/@user/video/7707563077612342535", "tiktok")
+    assert tmp_id.startswith("tiktok_7707563077612342535_")
+
+
+def test_tmp_path_named_after_youtube_id():
+    tmp_id, _, _ = make_video_tmp_path(
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10", "youtube")
+    assert tmp_id.startswith("youtube_dQw4w9WgXcQ_")
+
+
+def test_tmp_path_falls_back_to_random_when_no_id():
+    tmp_id, _, _ = make_video_tmp_path("https://example.com/page", "")
+    assert re.fullmatch(r"[0-9a-f]{8}", tmp_id)
+
+
+def test_tmp_path_unique_for_same_url():
+    url = "https://www.instagram.com/reel/DgI576ZOe91/"
+    a, _, _ = make_video_tmp_path(url, "instagram")
+    b, _, _ = make_video_tmp_path(url, "instagram")
+    assert a != b

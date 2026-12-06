@@ -6,7 +6,7 @@ from telegram import Update
 from telegram.ext import ContextTypes
 
 from config import DOWNLOAD_DIR, BOT_ADMIN_IDS
-from utils import is_valid_url, extract_urls, cleanup_file, cleanup_dir
+from utils import is_valid_url, extract_urls, cleanup_file, cleanup_dir, make_video_tmp_path
 
 
 def _log_extra(context, url: str) -> dict:
@@ -110,7 +110,7 @@ from logging_config import (
     set_current_request_id,
     details_logger,
 )
-from telegram_utils import typing_indicator, send_images, source_reply_parameters, probe_video_metadata
+from telegram_utils import typing_indicator, send_images, source_reply_parameters, probe_video_metadata, preview_inputs
 
 
 async def my_chat_member_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -379,10 +379,7 @@ async def _download_and_send(
                 await _reply_failure(update, context, MSG_SIZE_LIMIT, "size_limit", reply_params, silent)
                 return False
 
-            tmp_id = uuid.uuid4().hex[:8]
-            output_path = os.path.join(DOWNLOAD_DIR, f"{tmp_id}.%(ext)s")
-            base = os.path.join(DOWNLOAD_DIR, tmp_id)
-            os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+            tmp_id, output_path, base = make_video_tmp_path(url, platform or "")
 
             try:
                 video_ok = download_video(url, output_path)
@@ -399,6 +396,7 @@ async def _download_and_send(
                                 reply_parameters=reply_params,
                                 supports_streaming=True,
                                 **probe_video_metadata(filepath),
+                                **preview_inputs(filepath),
                             )
                         context.user_data["_content_type"] = "video"
                         context.user_data["_file_size_mb"] = round(os.path.getsize(filepath) / (1024 * 1024), 2)
@@ -454,10 +452,7 @@ async def _download_and_send(
         return False
 
     title = metadata.get("title", "video")
-    tmp_id = uuid.uuid4().hex[:8]
-    output_path = os.path.join(DOWNLOAD_DIR, f"{tmp_id}.%(ext)s")
-    base = os.path.join(DOWNLOAD_DIR, tmp_id)
-    os.makedirs(DOWNLOAD_DIR, exist_ok=True)
+    tmp_id, output_path, base = make_video_tmp_path(url, platform)
 
     try:
         if "music.youtube.com" in url:
@@ -569,6 +564,7 @@ async def handle_gallery_dl_fallback(update: Update, context: ContextTypes.DEFAU
                         reply_parameters=reply_params,
                         supports_streaming=True,
                         **probe_video_metadata(video),
+                        **preview_inputs(video),
                     )
             except Exception as e:
                 details_logger.error("gallery-dl video send failed: %s", e)

@@ -6,7 +6,9 @@ import shutil
 import uuid
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from cache import _extract_instagram_shortcode, _extract_tiktok_id, _extract_youtube_id
 from config import DOWNLOAD_DIR
+from logging_config import get_current_request_id
 
 URL_PATTERN = re.compile(r"https?://\S+")
 
@@ -193,9 +195,27 @@ def cleanup_video_files(base: str) -> None:
         cleanup_file(f"{base}.{ext}")
 
 
-def make_video_tmp_path() -> tuple[str, str, str]:
-    """Create a temp path for yt-dlp video download."""
+_PLATFORM_PREFIX = {"instagram": "ig", "tiktok": "tiktok", "youtube": "youtube"}
+_PLATFORM_EXTRACTOR = {
+    "instagram": _extract_instagram_shortcode,
+    "tiktok": _extract_tiktok_id,
+    "youtube": _extract_youtube_id,
+}
+
+
+def make_video_tmp_path(url: str = "", platform: str = "") -> tuple[str, str, str]:
+    """Temp path for a yt-dlp video download, named after the source ID.
+
+    `<prefix>_<id>_<request_id>` when the ID is regex-extractable — a file
+    saved from Telegram then matches the logs and the source URL; bare uuid8
+    otherwise (e.g. short vt.tiktok.com links, non-primary platforms).
+    """
     tmp_id = uuid.uuid4().hex[:8]
+    extractor = _PLATFORM_EXTRACTOR.get(platform)
+    source_id = extractor(url) if extractor and url else None
+    if source_id:
+        suffix = get_current_request_id() or uuid.uuid4().hex[:8]
+        tmp_id = f"{_PLATFORM_PREFIX[platform]}_{source_id}_{suffix}"
     output_path = os.path.join(DOWNLOAD_DIR, f"{tmp_id}.%(ext)s")
     base = os.path.join(DOWNLOAD_DIR, tmp_id)
     os.makedirs(DOWNLOAD_DIR, exist_ok=True)

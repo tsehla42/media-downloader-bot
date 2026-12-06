@@ -5,7 +5,7 @@ import re
 
 from config import IG_COOKIES_PATH, MAX_FILE_SIZE
 from downloader import download_video, download_gallery_dl_images
-from telegram_utils import send_images, source_reply_parameters, probe_video_metadata
+from telegram_utils import send_images, source_reply_parameters, probe_video_metadata, preview_inputs
 from utils import cleanup_dir, find_downloaded_file, cleanup_video_files, make_video_tmp_path, make_tmp_dir
 
 from logging_config import details_logger as _log
@@ -26,7 +26,7 @@ async def handle_instagram(update, context, url: str) -> bool:
 
     try:
         # Try video download first
-        _, output_path, base = make_video_tmp_path()
+        _, output_path, base = make_video_tmp_path(url, "instagram")
 
         success = download_video(url, output_path, MAX_FILE_SIZE, platform="instagram")
         if success:
@@ -39,6 +39,7 @@ async def handle_instagram(update, context, url: str) -> bool:
                         reply_parameters=reply_params,
                         supports_streaming=True,
                         **probe_video_metadata(downloaded),
+                        **preview_inputs(downloaded),
                     )
                 context.user_data["_content_type"] = "video"
                 try:

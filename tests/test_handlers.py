@@ -187,6 +187,46 @@ async def test_reply_video_includes_metadata():
 
 
 @pytest.mark.asyncio
+async def test_reply_video_includes_preview():
+    """reply_video must pass thumbnail+cover so Telegram shows a chat preview.
+
+    Telegram only auto-generates the preview when it probes the file
+    (~<10MB); above that, without an image the video card has no still.
+    """
+    update = MagicMock()
+    update.message.text = "https://youtube.com/watch?v=abc"
+    update.message.message_id = 99
+    update.message.from_user.id = 123
+    update.message.from_user.first_name = "Test"
+    update.message.from_user.username = "test"
+    update.message.chat.id = -100
+    update.message.chat.title = "Group"
+    update.message.chat.type = "group"
+    update.message.reply_video = AsyncMock()
+    update.message.reply_text = AsyncMock()
+
+    context = MagicMock()
+
+    with patch("handlers.detect_platform", return_value="youtube"), \
+         patch("handlers.get_metadata", return_value={"title": "Test Video", "duration": 60, "format": "720p"}), \
+         patch("platforms.youtube.download_video", return_value=True), \
+         patch("platforms.youtube.probe_video_metadata",
+               return_value={"duration": 60, "width": 1280, "height": 720}), \
+         patch("platforms.youtube.preview_inputs",
+               return_value={"thumbnail": "THUMB", "cover": "COVER"}):
+        with patch("os.path.isfile", return_value=True), \
+             patch("os.path.getsize", return_value=1024*1024), \
+             patch("handlers.cleanup_file"), \
+             patch("builtins.open", MagicMock()):
+            await _download_and_send(update, context, "https://youtube.com/watch?v=abc")
+
+        update.message.reply_video.assert_called_once()
+        kwargs = update.message.reply_video.call_args[1]
+        assert kwargs.get("thumbnail") == "THUMB"
+        assert kwargs.get("cover") == "COVER"
+
+
+@pytest.mark.asyncio
 async def test_download_and_send_logs_error_on_exception():
     """_download_and_send replies with error message when download raises an exception."""
     update = MagicMock()

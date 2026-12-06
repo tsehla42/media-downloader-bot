@@ -39,7 +39,12 @@ def _build_format_selector(
     H.264 comes first because it is the only codec every Telegram client
     decodes: iOS AVPlayer has no VP9 and most iPhones have no AV1, while
     ext=mp4 does NOT imply H.264 (Instagram DASH and YouTube AV1 ship
-    other codecs in an mp4 container). Each size-capped branch makes yt-dlp
+    other codecs in an mp4 container). TikTok is a deliberate exception:
+    its formats report vcodec as "h264"/"h265" (never "avc1.*"), so the
+    avc1 branches never match there and selection falls through to best
+    quality — shipping HEVC 1080p (bytevc1_1080p) rather than H.264
+    540p. Kept: higher resolution, smaller file, decodes on all modern
+    Telegram clients. Each size-capped branch makes yt-dlp
     drop over-limit rungs and pick the best remaining one, descending the
     quality ladder (1080p too big -> 720p -> 480p -> ...) in one step;
     the uncapped twin of every branch keeps a video coming even when
