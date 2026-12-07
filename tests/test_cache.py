@@ -8,6 +8,7 @@ from cache import (
     store,
     get_stats,
     cleanup_older_than,
+    purge_videos,
     _extract_tiktok_id,
     _extract_youtube_id,
     _extract_instagram_shortcode,
@@ -355,6 +356,23 @@ def test_cleanup_older_than_removes_nothing(monkeypatch, tmp_path):
 
     stats = get_stats()
     assert stats["total_entries"] == 1
+
+
+def test_purge_videos_removes_only_video_rows(monkeypatch, tmp_path):
+    """One-off post-fix purge: video rows go (codec unknowable), audio/photo stay."""
+    monkeypatch.setenv("CACHE_DIR", str(tmp_path))
+    import cache
+    cache._db_path = None
+    cache._conn = None
+
+    store("https://www.tiktok.com/@user/video/1111111111111", "tiktok", "vid_id", "video", "V", 1.0)
+    store("https://www.tiktok.com/@user/video/2222222222222", "tiktok", "aud_id", "audio", "A", 1.0, None, "audio")
+    store("https://www.instagram.com/p/ABC/", "instagram", "pic_id", "photo", "P", 0.5)
+
+    assert purge_videos() == 1
+    assert get_cached("https://www.tiktok.com/@user/video/1111111111111", "tiktok") is None
+    assert get_cached("https://www.tiktok.com/@user/video/2222222222222", "tiktok", None, "audio") is not None
+    assert get_cached("https://www.instagram.com/p/ABC/", "instagram") is not None
 
 
 def test_resolve_tiktok_redirect_success():

@@ -845,7 +845,7 @@ class TestDownloadAudio:
 
 
 class TestYoutubeAudioRouting:
-    """Tests for music.youtube.com audio default and force_video override."""
+    """Tests for music.youtube.com audio default and choice override."""
 
     MUSIC_URL = "https://music.youtube.com/watch?v=abc12345678"
 
@@ -873,7 +873,7 @@ class TestYoutubeAudioRouting:
              patch("guest._download_youtube", new_callable=AsyncMock,
                    return_value=(fake_result, "video", 5.0)) as mock_video, \
              patch("guest.store"):
-            await _download_and_build_result(self.MUSIC_URL, "youtube", force_video=True)
+            await _download_and_build_result(self.MUSIC_URL, "youtube", choice="video")
             mock_video.assert_called_once_with(self.MUSIC_URL)
             mock_audio.assert_not_called()
 
@@ -910,7 +910,7 @@ class TestYoutubeAudioRouting:
              patch("guest._download_youtube", new_callable=AsyncMock,
                    return_value=({"type": "video"}, "video", None)), \
              patch("guest.store"):
-            await _download_and_build_result(self.MUSIC_URL, "youtube", force_video=True)
+            await _download_and_build_result(self.MUSIC_URL, "youtube", choice="video")
             assert mock_cache.call_args[0][3] == ""
 
     @pytest.mark.asyncio
@@ -953,10 +953,68 @@ class TestYoutubeAudioRouting:
              patch("guest._download_youtube", new_callable=AsyncMock,
                    return_value=(fake_result, "video", 5.0)), \
              patch("guest.store") as mock_store:
-            await _download_and_build_result(self.MUSIC_URL, "youtube", force_video=True)
+            await _download_and_build_result(self.MUSIC_URL, "youtube", choice="video")
             mock_store.assert_called_once_with(
                 self.MUSIC_URL, "youtube", "vid_id", "video", "Song", 5.0, None, ""
             )
+
+    @pytest.mark.asyncio
+    async def test_regular_youtube_audio_keyword_routes_to_audio(self):
+        from guest import _download_and_build_result
+
+        fake_result = {"type": "audio", "id": "x", "audio_file_id": "fid", "title": "V"}
+        with patch("guest.get_cached", return_value=None), \
+             patch("guest._download_audio", new_callable=AsyncMock,
+                  return_value=(fake_result, "audio", 1.0)) as mock_audio, \
+             patch("guest._download_youtube", new_callable=AsyncMock) as mock_video, \
+             patch("guest.store"):
+            await _download_and_build_result(
+                "https://youtube.com/watch?v=abc12345678", "youtube", choice="audio")
+        mock_audio.assert_called_once_with("https://youtube.com/watch?v=abc12345678")
+        mock_video.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_regular_youtube_both_defaults_to_video(self):
+        """Guest sends one inline result — 'both' resolves to the link default (video)."""
+        from guest import _download_and_build_result
+
+        fake_result = {"type": "video", "id": "x", "video_file_id": "fid", "title": "V"}
+        with patch("guest.get_cached", return_value=None), \
+             patch("guest._download_audio", new_callable=AsyncMock) as mock_audio, \
+             patch("guest._download_youtube", new_callable=AsyncMock,
+                   return_value=(fake_result, "video", 5.0)) as mock_video, \
+             patch("guest.store"):
+            await _download_and_build_result(
+                "https://youtube.com/watch?v=abc12345678", "youtube", choice="both")
+        mock_video.assert_called_once_with("https://youtube.com/watch?v=abc12345678")
+        mock_audio.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_music_both_defaults_to_audio(self):
+        """'both' on a music link resolves to the link default (audio)."""
+        from guest import _download_and_build_result
+
+        with patch("guest.get_cached", return_value=None), \
+             patch("guest._download_audio", new_callable=AsyncMock,
+                   return_value=({"type": "audio"}, "audio", 1.0)) as mock_audio, \
+             patch("guest._download_youtube", new_callable=AsyncMock) as mock_video, \
+             patch("guest.store"):
+            await _download_and_build_result(
+                "https://music.youtube.com/watch?v=abc12345678", "youtube", choice="both")
+        mock_audio.assert_called_once()
+        mock_video.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_regular_youtube_audio_uses_audio_cache_variant(self):
+        from guest import _download_and_build_result
+
+        with patch("guest.get_cached", return_value=None) as mock_cache, \
+             patch("guest._download_audio", new_callable=AsyncMock,
+                   return_value=({"type": "audio"}, "audio", None)), \
+             patch("guest.store"):
+            await _download_and_build_result(
+                "https://youtube.com/watch?v=abc12345678", "youtube", choice="audio")
+        assert mock_cache.call_args[0][3] == "audio"
 
 
 # ---------------------------------------------------------------------------
@@ -985,48 +1043,48 @@ class TestHandleGuestFormatKeyword:
     @pytest.mark.asyncio
     async def test_no_keyword_defaults_to_audio(self):
         mock_build = await self._run(self.MUSIC_TEXT)
-        assert mock_build.call_args[0][2] is False
+        assert mock_build.call_args[0][2] is None
 
     @pytest.mark.asyncio
-    async def test_video_keyword_sets_force_video(self):
+    async def test_video_keyword_selects_video(self):
         mock_build = await self._run(f"{self.MUSIC_TEXT} video")
-        assert mock_build.call_args[0][2] is True
+        assert mock_build.call_args[0][2] == "video"
 
     @pytest.mark.asyncio
-    async def test_ukrainian_video_keyword_sets_force_video(self):
+    async def test_ukrainian_video_keyword_selects_video(self):
         mock_build = await self._run(f"{self.MUSIC_TEXT} відео")
-        assert mock_build.call_args[0][2] is True
+        assert mock_build.call_args[0][2] == "video"
 
     @pytest.mark.asyncio
-    async def test_russian_video_keyword_sets_force_video(self):
+    async def test_russian_video_keyword_selects_video(self):
         mock_build = await self._run(f"{self.MUSIC_TEXT} видео")
-        assert mock_build.call_args[0][2] is True
+        assert mock_build.call_args[0][2] == "video"
 
     @pytest.mark.asyncio
     async def test_audio_keyword_defaults_to_audio(self):
         mock_build = await self._run(f"{self.MUSIC_TEXT} audio")
-        assert mock_build.call_args[0][2] is False
+        assert mock_build.call_args[0][2] == "audio"
 
     @pytest.mark.asyncio
     async def test_both_keywords_defaults_to_audio(self):
         """Guest mode answers with a single result, so both -> audio."""
         mock_build = await self._run(f"{self.MUSIC_TEXT} video audio")
-        assert mock_build.call_args[0][2] is False
+        assert mock_build.call_args[0][2] == "both"
 
     @pytest.mark.asyncio
-    async def test_keyword_ignored_for_regular_youtube(self):
-        """Regular youtube.com URL downloads video regardless of audio keyword."""
+    async def test_audio_keyword_selects_audio_for_regular_youtube(self):
+        """Regular youtube.com URL + audio keyword -> audio (all-contexts scope)."""
         from guest import handle_guest
         msg = _make_guest_message(text="https://youtube.com/watch?v=abc12345678 audio")
         update = _make_update(msg)
         context = _make_context()
-        fake_result = {"type": "video", "id": "1", "video_file_id": "fid"}
+        fake_result = {"type": "audio", "id": "1", "audio_file_id": "fid"}
         with patch("guest.is_user_allowed", return_value=True), \
              patch("guest.detect_platform", return_value="youtube"), \
              patch("guest._download_and_build_result", new_callable=AsyncMock,
-                   return_value=(fake_result, "video", 5.0, False)) as mock_build:
+                   return_value=(fake_result, "audio", 1.0, False)) as mock_build:
             await handle_guest(update, context)
-            assert mock_build.call_args[0][2] is False
+            assert mock_build.call_args[0][2] == "audio"
 
 
 # ---------------------------------------------------------------------------

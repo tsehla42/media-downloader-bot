@@ -287,3 +287,24 @@ def cleanup_older_than(days: int = 30) -> int:
     except Exception as e:
         logger.error("Cache cleanup error: %s", e)
         return 0
+
+
+def purge_videos() -> int:
+    """Remove all video-type cache rows in one shot. Returns count removed."""
+    try:
+        conn = _get_db()
+        cursor = conn.execute(
+            "DELETE FROM media_cache WHERE media_type = 'video'"
+        )
+        conn.commit()
+        removed = cursor.rowcount
+        if removed:
+            logger.info("Cache purge: removed %d video entries", removed)
+        return removed
+    except Exception as e:
+        logger.error("Cache purge error: %s", e)
+        return 0
+
+
+if __name__ == "__main__":
+    print(purge_videos())

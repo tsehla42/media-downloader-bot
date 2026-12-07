@@ -1279,6 +1279,164 @@ async def test_download_and_send_skips_large_youtube_in_p2p():
 
 
 @pytest.mark.asyncio
+async def test_download_and_send_audio_keyword_skips_size_check():
+    """"audio" keyword on a regular YouTube URL routes to MP3 even when the
+    video estimate exceeds 50MB (the MP3 is tiny)."""
+    update = MagicMock()
+    update.message.message_id = 42
+    update.message.from_user.id = 123
+    update.message.text = "audio https://youtube.com/watch?v=big"
+    update.effective_chat.type = "group"
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.user_data = {}
+
+    with patch("handlers.detect_platform", return_value="youtube"), \
+         patch("handlers.get_metadata", return_value={
+             "title": "Big Video",
+             "filesize_approx": 60 * 1024 * 1024,
+         }), \
+         patch("handlers._send_format", new_callable=AsyncMock, return_value=True) as mock_send, \
+         patch("handlers.typing_indicator", _make_typing_indicator_mock()), \
+         patch("handlers.cleanup_file"):
+        result = await _download_and_send(update, context, "https://youtube.com/watch?v=big")
+
+    mock_send.assert_called_once()
+    assert mock_send.call_args[0][0] == "audio"
+    assert result is True
+    assert context.user_data["_request_success"] is True
+    update.message.reply_text.assert_not_called()  # no size-limit rejection
+
+
+@pytest.mark.asyncio
+async def test_download_and_send_both_keyword_sends_both():
+    """"both" routes to _send_format("both") after the size check passes."""
+    update = MagicMock()
+    update.message.message_id = 42
+    update.message.from_user.id = 123
+    update.message.text = "video audio https://youtube.com/watch?v=small"
+    update.effective_chat.type = "group"
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.user_data = {}
+
+    with patch("handlers.detect_platform", return_value="youtube"), \
+         patch("handlers.get_metadata", return_value={
+             "title": "Small", "filesize_approx": 10 * 1024 * 1024,
+         }), \
+         patch("handlers._send_format", new_callable=AsyncMock, return_value=True) as mock_send, \
+         patch("handlers.typing_indicator", _make_typing_indicator_mock()), \
+         patch("handlers.cleanup_file"):
+        result = await _download_and_send(update, context, "https://youtube.com/watch?v=small")
+
+    mock_send.assert_called_once()
+    assert mock_send.call_args[0][0] == "both"
+    assert result is True
+
+
+@pytest.mark.asyncio
+async def test_download_and_send_both_keyword_still_size_checked():
+    """"both" includes video — the 50MB pre-check still applies (only audio skips it)."""
+    update = MagicMock()
+    update.message.message_id = 42
+    update.message.from_user.id = 123
+    update.message.text = "video audio https://youtube.com/watch?v=big"
+    update.effective_chat.type = "group"
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.user_data = {}
+
+    with patch("handlers.detect_platform", return_value="youtube"), \
+         patch("handlers.get_metadata", return_value={
+             "title": "Big Video",
+             "filesize_approx": 60 * 1024 * 1024,
+         }), \
+         patch("handlers._send_format", new_callable=AsyncMock, return_value=True) as mock_send, \
+         patch("handlers.cleanup_file"):
+        result = await _download_and_send(update, context, "https://youtube.com/watch?v=big")
+
+    mock_send.assert_not_called()
+    assert result is False
+    assert context.user_data["_request_success"] is False
+    update.message.reply_text.assert_not_called()  # group suppresses YouTube size_limit
+
+
+@pytest.mark.asyncio
+async def test_download_and_send_video_keyword_uses_default_path():
+    """"video" keyword on regular YouTube equals the default (video IS the default)."""
+    update = MagicMock()
+    update.message.message_id = 42
+    update.message.from_user.id = 123
+    update.message.text = "video https://youtube.com/watch?v=small"
+    update.effective_chat.type = "group"
+    update.message.reply_video = AsyncMock()
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.user_data = {}
+
+    with patch("handlers.detect_platform", return_value="youtube"), \
+         patch("handlers.get_metadata", return_value={
+             "title": "Small", "filesize_approx": 10 * 1024 * 1024,
+         }), \
+         patch("handlers._send_format", new_callable=AsyncMock) as mock_send, \
+         patch("platforms.youtube.download_video", return_value=True), \
+         patch("os.path.isfile", return_value=True), \
+         patch("os.path.getsize", return_value=10 * 1024 * 1024), \
+         patch("handlers.cleanup_file"), \
+         patch("builtins.open", MagicMock()):
+        await _download_and_send(update, context, "https://youtube.com/watch?v=small")
+
+    mock_send.assert_not_called()
+    update.message.reply_video.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_download_and_send_reply_text_keyword_routes_audio():
+    """Reply-to-retry carries '@bot audio' as message text — the reported repro."""
+    update = MagicMock()
+    update.message.message_id = 42
+    update.message.from_user.id = 123
+    update.message.text = "@testbot audio"
+    update.effective_chat.type = "group"
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.user_data = {}
+
+    with patch("handlers.detect_platform", return_value="youtube"), \
+         patch("handlers.get_metadata", return_value={
+             "title": "T", "filesize_approx": 5 * 1024 * 1024,
+         }), \
+         patch("handlers._send_format", new_callable=AsyncMock, return_value=True) as mock_send, \
+         patch("handlers.typing_indicator", _make_typing_indicator_mock()), \
+         patch("handlers.cleanup_file"):
+        await _download_and_send(update, context, "https://youtube.com/watch?v=xyz")
+
+    mock_send.assert_called_once()
+    assert mock_send.call_args[0][0] == "audio"
+
+
+@pytest.mark.asyncio
+async def test_audio_keyword_ignored_for_non_youtube_platforms():
+    """Keyword scope = regular YouTube; TikTok keeps its own pipeline."""
+    update = MagicMock()
+    update.message.message_id = 42
+    update.message.from_user.id = 123
+    update.message.text = "audio https://www.tiktok.com/@user/video/123"
+    update.effective_chat.type = "group"
+    update.message.reply_text = AsyncMock()
+    context = MagicMock()
+    context.user_data = {}
+
+    with patch("handlers.detect_platform", return_value="tiktok"), \
+         patch("handlers.handle_tiktok", new_callable=AsyncMock, return_value=True) as mock_tt, \
+         patch("handlers._send_format", new_callable=AsyncMock) as mock_send:
+        await _download_and_send(update, context, "https://www.tiktok.com/@user/video/123")
+
+    mock_send.assert_not_called()
+    mock_tt.assert_called_once()
+
+
+@pytest.mark.asyncio
 async def test_handle_url_youtube_typing_only_during_download():
     """For YouTube, typing indicator should only wrap the download phase, not metadata fetch."""
     update = MagicMock()

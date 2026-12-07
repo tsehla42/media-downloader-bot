@@ -6,7 +6,7 @@ from telegram import Update
 from telegram.ext import ContextTypes
 
 from config import DOWNLOAD_DIR, BOT_ADMIN_IDS
-from utils import is_valid_url, extract_urls, cleanup_file, cleanup_dir, make_video_tmp_path
+from utils import is_valid_url, extract_urls, cleanup_file, cleanup_dir, make_video_tmp_path, parse_format_choice
 
 
 def _log_extra(context, url: str) -> dict:
@@ -81,7 +81,7 @@ async def _handle_metadata_failure(
 
 from platforms import detect_platform, extract_domain
 from utils import get_gallery_dl_domains, get_ytdlp_domains
-from platforms.youtube import handle_youtube, handle_ytmusic, AUDIO_TITLE_MAX, _store_download_metadata
+from platforms.youtube import handle_youtube, handle_ytmusic, _send_format, AUDIO_TITLE_MAX, _store_download_metadata
 from platforms.instagram import handle_instagram
 from platforms.tiktok import handle_tiktok
 from downloader import get_metadata, download_audio, download_video, download_gallery_dl_images, download_gallery_dl_video, DownloadAuthRequired, DownloadError, VIDEO_FORMAT_SELECTOR
@@ -463,6 +463,18 @@ async def _download_and_send(
             return True
 
         if platform == "youtube":
+            choice = parse_format_choice(update.message.text or "")
+
+            if choice == "audio":
+                # MP3 is tiny — skip the 50MB video size check (spec)
+                async with typing_indicator(update.message.chat.id, context.bot):
+                    sent = await _send_format(
+                        "audio", url, title, base, output_path,
+                        reply_params, update.message, context,
+                    )
+                context.user_data["_request_success"] = sent
+                return sent
+
             # Check file size before downloading
             estimated_size = metadata.get("filesize") or metadata.get("filesize_approx")
             if estimated_size is not None:
@@ -486,6 +498,17 @@ async def _download_and_send(
                     title,
                     extra=extra,
                 )
+
+            if choice == "both":
+                async with typing_indicator(update.message.chat.id, context.bot):
+                    sent = await _send_format(
+                        "both", url, title, base, output_path,
+                        reply_params, update.message, context,
+                    )
+                context.user_data["_request_success"] = sent
+                return sent
+
+            # choice in ("video", None) → existing handle_youtube path below
 
             caption = get_caption_for_user(update.message.from_user.id, title)
             video_ok = await handle_youtube(

@@ -97,28 +97,63 @@ def test_download_video_selectors_include_merge_branches():
 def test_video_format_selector_prefers_avc1_then_av1_with_size_ladders():
     """H.264 first (plays on every Telegram client, incl. iPhone), then AV1.
 
-    Each codec phase is size-limited first: yt-dlp drops over-limit rungs and
-    picks the best remaining one (1080p > 50MB -> 720p -> 480p -> ...).
-    The selector must end with catch-all branches so a video is always sent
-    when one exists, rather than failing with an error.
+    Within each video-codec phase, AAC-audio merge twins come first
+    (E-AC-3 plays silent on iPhone), then the unconstrained m4a merge
+    (Dolby-only sources still ship), then single-file, then catch-all.
+    Each codec phase is size-limited first: yt-dlp drops over-limit rungs
+    and picks the best remaining one (1080p > 50MB -> 720p -> ...).
+    The selector must end with catch-all branches so a video is always
+    sent when one exists, rather than failing with an error.
     """
     from downloader import VIDEO_FORMAT_SELECTOR
     b = VIDEO_FORMAT_SELECTOR.split("/")
-    assert len(b) == 10
-    # 1-2: H.264 DASH merge — size ladder, then uncapped avc1
+    assert len(b) == 14
+    # 1-4: H.264 DASH merge — AAC audio first (size ladder, then uncapped), then any m4a
     assert b[0].startswith("bestvideo[ext=mp4][vcodec^=avc1][filesize<")
-    assert b[1] == "bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a]"
-    # 3-4: H.264 progressive single-file — size ladder, then uncapped
-    assert b[2].startswith("best[ext=mp4][vcodec^=avc1][filesize<")
-    assert b[3] == "best[ext=mp4][vcodec^=avc1]"
-    # 5-6: AV1/any-mp4 DASH merge — only after all avc1 options are exhausted
-    assert b[4].startswith("bestvideo[ext=mp4][filesize<")
-    assert b[5] == "bestvideo[ext=mp4]+bestaudio[ext=m4a]"
-    # 7-8: progressive fallback, 9-10: catch-all that always yields something
-    assert b[6].startswith("best[ext=mp4][filesize<")
-    assert b[7] == "best[ext=mp4]"
-    assert b[8].startswith("best[filesize<")
-    assert b[9] == "best"
+    assert b[0].endswith("+bestaudio[ext=m4a][acodec^=mp4a]")
+    assert b[1] == "bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a][acodec^=mp4a]"
+    assert b[2].startswith("bestvideo[ext=mp4][vcodec^=avc1][filesize<")
+    assert b[3] == "bestvideo[ext=mp4][vcodec^=avc1]+bestaudio[ext=m4a]"
+    # 5-6: H.264 progressive single-file — size ladder, then uncapped
+    assert b[4].startswith("best[ext=mp4][vcodec^=avc1][filesize<")
+    assert b[5] == "best[ext=mp4][vcodec^=avc1]"
+    # 7-10: any-mp4 DASH merge — AAC audio first, then any m4a
+    assert b[6].startswith("bestvideo[ext=mp4][filesize<")
+    assert b[7] == "bestvideo[ext=mp4]+bestaudio[ext=m4a][acodec^=mp4a]"
+    assert b[8].startswith("bestvideo[ext=mp4][filesize<")
+    assert b[9] == "bestvideo[ext=mp4]+bestaudio[ext=m4a]"
+    # 11-14: progressive fallback, then catch-all that always yields something
+    assert b[10].startswith("best[ext=mp4][filesize<")
+    assert b[11] == "best[ext=mp4]"
+    assert b[12].startswith("best[filesize<")
+    assert b[13] == "best"
+
+
+def test_video_format_selector_prefers_aac_audio():
+    """E-AC-3 (ec-3) plays silent on iPhone — AAC must win when present.
+
+    YouTube itag 328 (audio/mp4 ec-3, 384kbps) matches [ext=m4a] because
+    yt-dlp derives ext from the container, and 384k outranks AAC's 130k
+    in bestaudio — so the Dolby track was merged into delivered videos.
+    Every merge branch gets an AAC-constrained twin that must precede its
+    unconstrained twin; the twin stays optional so Dolby-only sources
+    still download, and the catch-all must remain last.
+    """
+    from downloader import VIDEO_FORMAT_SELECTOR, INSTAGRAM_FORMAT_SELECTOR, _build_format_selector
+    selectors = [
+        VIDEO_FORMAT_SELECTOR,
+        INSTAGRAM_FORMAT_SELECTOR,
+        _build_format_selector(52428800, worst=True),
+    ]
+    for sel in selectors:
+        b = sel.split("/")
+        aac = [x for x in b if "[acodec^=mp4a]" in x]
+        assert len(aac) == 4, f"expected 4 AAC branches, got {len(aac)} in {sel}"
+        for branch in aac:
+            unconstrained = branch.replace("[acodec^=mp4a]", "")
+            assert b.index(branch) < b.index(unconstrained), \
+                f"AAC branch must precede {unconstrained} in {sel}"
+        assert b[-1] in ("best", "worst"), f"catch-all must be last in {sel}"
 
 
 def test_instagram_format_selector_prefers_h264_progressive():

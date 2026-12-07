@@ -81,6 +81,12 @@ from cache import cleanup_older_than
 cleanup_older_than(30)  # Remove entries older than 30 days
 ```
 
+`purge_videos()` deletes all `video`-type rows in one shot; one-off usage after the E-AC-3 selector fix (cached videos may carry Dolby audio and rows store no codec info):
+
+```bash
+docker compose exec bot python src/cache.py
+```
+
 ## Logging
 
 Cache operations log to `request-details.jsonl`:
@@ -113,5 +119,5 @@ Guest request completed logs include `"cache": true/false`:
 | File | Purpose |
 |---|---|
 | `src/cache.py` | Cache module — SQLite operations, URL extraction, key generation |
-| `tests/test_cache.py` | 35 unit tests |
+| `tests/test_cache.py` | 40 unit tests |
 | `tests/test_guest.py` | 8 cache integration tests |

@@ -151,7 +151,7 @@ Cookie expiry parsing and daily admin alerts, depends on config, logging_config,
 Bot API 10.0 guest mode handler, depends on auth, config, downloader, platforms, utils, logging_config, httpx, cache:
 - `handle_guest(update, context)` - Main handler for `guest_message` updates. Identifies caller via `guest_msg.from_user` (Telegram sends `from`, ptb maps to `from_user`). Auth check via `is_user_allowed()`. Unauthorized users get "You are not authorized" once via `answer_guest_query`, then silently ignored (uses `was_notified_guest()`/`mark_notified_guest()`). Logs unauthorized access to service.jsonl. Reply to bot message without URL is silently ignored. Reply to bot message with no text shows media type (e.g. `[photo]`) in logs. Extracts URLs from tag text OR replied-to message. Platform set from `extract_domain(url)` when `detect_platform()` returns None (for gallery-dl supported sites). Routes to download pipeline.
 - `_safe_answer_guest_query(bot, guest_query_id, result)` - Wrapper around `answer_guest_query()` that catches `BadRequest` when user deletes their message before bot answers. Logs gracefully instead of throwing unhandled exception; the caller logs the request as completed with `skip_reason: "message_deleted"` when it returns False.
-- `_download_and_build_result(url, platform, force_video=False)` - Checks cache first (via `cache.get_cached()`, using cache variant `"audio"` for YouTube Music audio requests so audio and video entries coexist). On cache hit, returns cached `file_id` instantly. On miss, routes to platform-specific download: YouTube, TikTok, Instagram, or gallery-dl fallback. For TikTok, fetches metadata before download to get video ID for short URL deduplication. `music.youtube.com` URLs download audio by default; `force_video=True` (video/відео/видео keyword in tag text) selects video instead. Stores result in cache after successful download.
+- `_download_and_build_result(url, platform, choice=None)` - Checks cache first (via `cache.get_cached()`, using cache variant `"audio"` for audio requests so audio and video entries coexist). On cache hit, returns cached `file_id` instantly. On miss, routes to platform-specific download: YouTube, TikTok, Instagram, or gallery-dl fallback. For TikTok, fetches metadata before download to get video ID for short URL deduplication. `music.youtube.com` defaults to audio and regular `youtube.com` to video; tag-text keyword overrides (`audio` → MP3 with cache variant `audio`, `video` → video, `both` → link default because guest sends one inline result). Stores result in cache after successful download.
 - `_download_youtube(url)` - Downloads YouTube video, uploads to storage channel, returns `_video_result()`
 - `_download_audio(url)` - Downloads YouTube Music audio as MP3 (metadata for title, no size pre-check), uploads via `sendAudio`, returns `_audio_result()`
 - `_download_media_result(url, platform)` - Downloads TikTok/Instagram content (video -> gallery-dl images -> gallery-dl video). For TikTok, passes `platform="tiktok"` to `download_video()` for referer+cookies, and passes cookies+referer to `get_metadata()`.
@@ -284,11 +284,11 @@ Guest mode (GUEST_MODE_ENABLED=true):
         +-- URL found -> log_guest_request_received() -> requests.jsonl
         |   (includes user, chat, reply context)
         |
-        +-- Format keyword in tag text (video/відео/видео) -> force_video
+        +-- Format keyword in tag text -> choice (video/audio/both)
         |
-        +-- Platform detected -> _download_and_build_result(url, platform, force_video)
-        |   +-- music.youtube.com, no video keyword -> _download_audio() (default)
-        |   +-- YouTube (regular URL or video keyword) -> _download_youtube()
+        +-- Platform detected -> _download_and_build_result(url, platform, choice)
+        |   +-- audio keyword, or music link without video keyword -> _download_audio() (cache variant audio)
+        |   +-- YouTube (default / video keyword / both) -> _download_youtube()
         |   +-- TikTok/Instagram -> _download_media_result()
         |   +-- Unknown platform, domain in gallery-dl list -> _gallery_dl_result()
         |   +-- Unknown platform, domain NOT in list -> "Unsupported platform"

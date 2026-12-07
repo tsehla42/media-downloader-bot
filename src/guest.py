@@ -255,10 +255,11 @@ async def handle_guest(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
     # Process first URL
     url = urls[0]
-    # Format keyword (video/відео/видео) in the tag text forces video for
-    # music.youtube.com URLs; everything else defaults to audio (guest only
-    # sends one inline result, so "both" also resolves to audio here)
-    force_video = parse_format_choice(text) == "video"
+    # Format keyword (video/відео/видео, audio/аудіо/аудио, both) in the tag
+    # text selects the format; absent -> link default (music: audio, regular
+    # YouTube: video). Guest answers with a single inline result, so "both"
+    # resolves to the link default.
+    choice = parse_format_choice(text)
     platform = None
     try:
         platform = detect_platform(url)
@@ -272,7 +273,7 @@ async def handle_guest(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     start_time = time.time()
 
     try:
-        result, content_type, file_size_mb, cache_hit = await _download_and_build_result(url, platform, force_video)
+        result, content_type, file_size_mb, cache_hit = await _download_and_build_result(url, platform, choice)
         answered = await _safe_answer_guest_query(context.bot, guest_query_id, result)
 
         duration_ms = int((time.time() - start_time) * 1000)
@@ -367,17 +368,21 @@ async def handle_guest(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 # ---------------------------------------------------------------------------
 
 async def _download_and_build_result(url: str, platform: str | None,
-                                     force_video: bool = False) -> tuple[dict, str | None, float | None, bool]:
+                                     choice: str | None = None) -> tuple[dict, str | None, float | None, bool]:
     """Download media and return (InlineQueryResult, content_type, file_size_mb, cache_hit).
 
     Checks cache first. On miss, downloads and caches the result.
-    music.youtube.com URLs download audio by default; force_video=True
-    (video/відео/видео keyword) selects the video download instead.
+    Format keyword matrix: `audio` keyword -> MP3 for any YouTube URL;
+    `video` -> video; `both`/absent -> link default (music: audio, regular
+    YouTube: video). Guest answers with a single inline result, so `both`
+    cannot send two files and resolves to the link default.
     Raises ValueError when all download methods fail (expected failure).
     Other exceptions propagate as unexpected errors.
     """
-    # Music links download audio unless the video keyword was given
-    want_audio = platform == "youtube" and "music.youtube.com" in url and not force_video
+    want_audio = platform == "youtube" and (
+        choice == "audio"
+        or ("music.youtube.com" in url and choice != "video")
+    )
     variant = "audio" if want_audio else ""
 
     # Check cache first

@@ -18,11 +18,11 @@ YouTube and YouTube Music download handling.
 
 1. Detect platform as `youtube` or `ytmusic`
 2. Skip pure playlist URLs silently
-3. Fetch metadata with `VIDEO_FORMAT_SELECTOR` (matches `download_video()`'s codec-priority format selection) for accurate size estimate (60s timeout)
+3. Fetch metadata with `VIDEO_FORMAT_SELECTOR` (matches `download_video()`'s codec-priority format selection, preferring H.264 and AAC audio) for accurate size estimate (60s timeout)
 4. If age-restricted: raise `DownloadAuthRequired` → user sees "This content is restricted"
 5. Check if file size > 50MB limit
 6. If too large: skip with `skip_reason: "size_limit"`
-7. If under limit: download best H.264 quality that fits (falls back to AV1/any codec if no H.264 fits)
+7. If under limit: download best H.264 quality that fits, with AAC audio preferred (E-AC-3/Dolby audio plays silent on iPhone); falls back to AV1/any codec if no H.264 fits
 8. Send to user
 
 ## Metadata Fetching
@@ -63,7 +63,7 @@ def get_metadata(url: str, format_selector: str | None = None) -> dict | None:
 Key behaviors:
 - **60s timeout** (up from 30s) — gives playlists and slow extractions more time
 - **`--no-playlist`** — fetches metadata for single video only, ignores playlist context
-- **Optional `format_selector`** — when set, passes `-f` flag to yt-dlp so metadata size reflects the format that will actually be downloaded. Used for YouTube where `download_video()` and `get_metadata()` share `VIDEO_FORMAT_SELECTOR` (H.264-first size-capped ladder) but default yt-dlp picks `bestvideo+bestaudio/best` (often larger, AV1).
+- **Optional `format_selector`** — when set, passes `-f` flag to yt-dlp so metadata size reflects the format that will actually be downloaded. Used for YouTube where `download_video()` and `get_metadata()` share `VIDEO_FORMAT_SELECTOR` (H.264-first, AAC-audio-first size-capped ladder) but default yt-dlp picks `bestvideo+bestaudio/best` (often larger, AV1).
 - **Stderr logging** — failure reason logged to `request-details.jsonl` for debugging
 - **Age-restriction detection** — raises `DownloadAuthRequired` for login-gated content
 
@@ -81,7 +81,7 @@ Choose format:
 
 ### Format Keyword (skips the picker)
 
-If the user's message contains a format keyword, the bot skips the picker and sends the selected format directly:
+If the user's message contains a format keyword, the bot sends the selected format directly: for `music.youtube.com` this skips the picker, and for regular `youtube.com` links `audio`/`both` bypass the default video path (`video` uses it):
 
 - `video` / `відео` / `видео` → downloads video
 - `audio` / `аудіо` / `аудио` → downloads audio
@@ -92,9 +92,9 @@ If the user's message contains a format keyword, the bot skips the picker and se
 @bot https://music.youtube.com/watch?v=abc123         → picker shown
 ```
 
-Keyword matching is case-insensitive per whitespace-separated token (`parse_format_choice()` in `src/utils.py`). Keywords only apply to `music.youtube.com` links; regular `youtube.com` URLs always download video.
+Keyword matching is case-insensitive per whitespace-separated token (`parse_format_choice()` in `src/utils.py`). Keywords apply to all YouTube links: `music.youtube.com` skips the picker; regular `youtube.com` sends the selected format directly — `audio` → MP3 and skips the 50MB size check, `both` → video + audio (size check still applies), `video` → default video.
 
-In guest mode the same keywords apply, but the reply is a single inline result: `music.youtube.com` defaults to **audio**, a video keyword selects video, and both keywords resolve to audio.
+In guest mode the same keywords apply, but the reply is a single inline result: `music.youtube.com` defaults to **audio** (video keyword → video, both → audio); regular `youtube.com` defaults to **video** (audio keyword → MP3, both → video).
 
 ### Callback Handler
 

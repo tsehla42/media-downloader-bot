@@ -36,6 +36,7 @@ Users can interact with the bot directly in private chats to download media by s
 - Download media
 - Send to user
 - YouTube Music (`music.youtube.com`): shows Audio/Video/Video+Audio picker, unless the message contains a format keyword (`video`/`відео`/`видео`/`audio`/`аудіо`/`аудио`) — then the selected format is sent directly and the picker is skipped. Both keyword families → both formats.
+- Regular `youtube.com` links also honor the format keyword: `audio` sends an MP3 (skipping the 50MB size check), `both` sends video + audio (size check still applies), `video` equals the default video path.
 
 ### /audio Commands
 - Download audio only (YouTube, YouTube Music)

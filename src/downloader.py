@@ -30,16 +30,25 @@ def _build_format_selector(
     """Build a yt-dlp -f selector with codec priority for Telegram clients.
 
     Branch order (worst=False / best):
-      1. H.264 (avc1) DASH merge — size-capped, then uncapped
+      1. H.264 (avc1) DASH merge — AAC audio first (size-capped, then
+         uncapped), then unconstrained m4a (size-capped, then uncapped)
       2. H.264 progressive single-file — size-capped, then uncapped
-      3. Any-codec (AV1/VP9) DASH merge — size-capped, then uncapped
+      3. Any-codec (AV1/VP9) DASH merge — AAC audio first (size-capped,
+         then uncapped), then unconstrained m4a (size-capped, then uncapped)
       4. Progressive single-file fallback — size-capped, then uncapped
       5. Catch-all — size-capped, then bare, so a video is always delivered
 
     H.264 comes first because it is the only codec every Telegram client
     decodes: iOS AVPlayer has no VP9 and most iPhones have no AV1, while
     ext=mp4 does NOT imply H.264 (Instagram DASH and YouTube AV1 ship
-    other codecs in an mp4 container). TikTok is a deliberate exception:
+    other codecs in an mp4 container). On the audio side, every merge
+    branch has an AAC twin (`acodec^=mp4a`, matching mp4a.40.2/.40.5 and
+    excluding ec-3/ac-3/opus) before its unconstrained twin because
+    iPhone cannot decode E-AC-3/AC-3 — YouTube itag 328 (audio/mp4 ec-3,
+    384kbps) matches [ext=m4a] (yt-dlp derives ext from the container)
+    and outranks AAC's 130k in bestaudio, so unconstrained branches merge
+    a Dolby track that plays silent. The unconstrained twins stay as
+    fallback so Dolby-only sources still download. TikTok is a deliberate exception:
     its formats report vcodec as "h264"/"h265" (never "avc1.*"), so the
     avc1 branches never match there and selection falls through to best
     quality — shipping HEVC 1080p (bytevc1_1080p) rather than H.264
@@ -51,6 +60,8 @@ def _build_format_selector(
     file sizes are unknown, preferring a low/broken-quality file over an
     error.
 
+    Branch counts: 14 (normal), 12 (progressive_first).
+
     progressive_first (Instagram): Instagram's H.264 rendition carries no
     vcodec metadata (codec filters skip it) while its DASH ladder is
     VP9-only, so the unfiltered progressive branch must precede any
@@ -60,17 +71,24 @@ def _build_format_selector(
     audio = "worstaudio" if worst else "bestaudio"
     single = "worst" if worst else "best"
 
+    aac = f"{audio}[ext=m4a][acodec^=mp4a]"
+    m4a = f"{audio}[ext=m4a]"
+
     avc1_merge = [
-        f"{video}[ext=mp4][vcodec^=avc1][filesize<{max_bytes}]+{audio}[ext=m4a]",
-        f"{video}[ext=mp4][vcodec^=avc1]+{audio}[ext=m4a]",
+        f"{video}[ext=mp4][vcodec^=avc1][filesize<{max_bytes}]+{aac}",
+        f"{video}[ext=mp4][vcodec^=avc1]+{aac}",
+        f"{video}[ext=mp4][vcodec^=avc1][filesize<{max_bytes}]+{m4a}",
+        f"{video}[ext=mp4][vcodec^=avc1]+{m4a}",
     ]
     avc1_single = [
         f"{single}[ext=mp4][vcodec^=avc1][filesize<{max_bytes}]",
         f"{single}[ext=mp4][vcodec^=avc1]",
     ]
     any_merge = [
-        f"{video}[ext=mp4][filesize<{max_bytes}]+{audio}[ext=m4a]",
-        f"{video}[ext=mp4]+{audio}[ext=m4a]",
+        f"{video}[ext=mp4][filesize<{max_bytes}]+{aac}",
+        f"{video}[ext=mp4]+{aac}",
+        f"{video}[ext=mp4][filesize<{max_bytes}]+{m4a}",
+        f"{video}[ext=mp4]+{m4a}",
     ]
     any_single = [
         f"{single}[ext=mp4][filesize<{max_bytes}]",
