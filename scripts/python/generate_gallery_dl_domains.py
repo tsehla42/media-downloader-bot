@@ -2,7 +2,7 @@
 """Fetch gallery-dl supported sites and generate a domain whitelist.
 
 Usage:
-    python scripts/generate_gallery_dl_domains.py
+    python scripts/python/generate_gallery_dl_domains.py
 
 Writes src/gallery_dl_domains.py with a GALLERY_DL_DOMAINS frozenset.
 The output file is gitignored — regenerate as needed.
@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 
 CODEBERG_URL = "https://codeberg.org/mikf/gallery-dl/raw/branch/master/docs/supportedsites.md"
-OUTPUT_PATH = Path(__file__).resolve().parent.parent / "src" / "gallery_dl_domains.py"
+OUTPUT_PATH = Path(__file__).resolve().parent.parent.parent / "src" / "gallery_dl_domains.py"
 
 
 def fetch_supported_sites() -> str:
@@ -42,7 +42,7 @@ def write_output(domains: frozenset[str]) -> None:
     domain_lines = ",\n".join(f'    "{d}"' for d in sorted(domains))
     content = f'''"""Auto-generated gallery-dl supported domains. Do not edit manually.
 
-Regenerate: python scripts/generate_gallery_dl_domains.py
+Regenerate: python scripts/python/generate_gallery_dl_domains.py
 
 # Count: {len(domains)}
 """

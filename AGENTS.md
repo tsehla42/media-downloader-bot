@@ -117,8 +117,8 @@ media-downloader-bot/
    - **Unauthorized P2P**: first attempt → "You are not authorized" + `log_unauthorized_access` event; subsequent → silently ignored
 3. `/audio` → `audio_command()` → `download_audio()` → `reply_audio()` (logged via `@with_request_logging`)
 3. Regular URL → `handle_url()` detects group or P2P chat via `is_group_chat()`
-4. URLs split into `supported_urls` (YT/TT/IG) and `unsupported_urls` (everything else)
-5. Unsupported URLs filtered against gallery-dl domain whitelist (`get_gallery_dl_domains()`). Domains not in the list are skipped instantly (logged with `skip_reason: "unsupported"`)
+4. URLs categorized by domain support: `youtube_urls`, `other_ytdlp_urls` (TikTok/Instagram platform handlers + any domain in `get_ytdlp_domains()`), `gallery_dl_urls` (domain in `get_gallery_dl_domains()` but not ytdlp), else `unsupported_urls`
+5. **Domain precedence: `ytdlp_domains` is checked BEFORE `gallery_dl_domains`.** Domains in both lists (e.g. `x.com`, `twitter.com`) are downloaded by **yt-dlp** — gallery-dl never sees them. Domains in neither list are skipped instantly (logged with `skip_reason: "unsupported"`)
 6. YouTube URLs: pure playlists (`list=` without `v=`) silently skipped. Single videos in playlists: `list=` stripped, metadata fetched with `--no-playlist`. Metadata fetched silently (no typing indicator), size checked against 50MB limit. Age-restricted videos raise `DownloadAuthRequired` → `skip_reason: "auth_required"`
 6. Reply-to-retry: user replies to message with URL and mentions bot → handled inside `handle_url()` (extracts URL from replied message, retries download)
 7. `handlers.py` detects platform via `platforms.detect_platform()`
@@ -126,7 +126,7 @@ media-downloader-bot/
    - YouTube → keyword `audio`/`both` in the message → `_send_format()` (audio skips the 50MB size check); otherwise `platforms.youtube.handle_youtube()` or `handle_ytmusic()` (format keyword in message skips the picker)
    - TikTok → `platforms.tiktok.handle_tiktok()` (photo-post extractor first via `download_tiktok_photo_images()`, then gallery-dl fallback)
    - Instagram → `platforms.instagram.handle_instagram()` (with gallery-dl fallback)
-9. Unsupported URLs → `handle_gallery_dl_fallback()`:
+9. `gallery_dl_urls` (gallery-dl whitelist, not in ytdlp list) → `handle_gallery_dl_fallback()`:
    - Tries `download_gallery_dl_images()` first, then `download_gallery_dl_video()`
    - If content found, sends to Telegram (silent on success)
    - If nothing works: silent in groups, "Unsupported platform" in P2P
@@ -232,7 +232,7 @@ All 638 tests use mocked subprocess calls (one real-ffmpeg integration test is s
 3. **Existing server where Docker already created the path as root:** for an empty dir, `rmdir` + `mkdir` as the deploy user; for a file, `sudo chown 1000:1000 <path>`. Then `docker compose up -d --force-recreate` — a running container keeps the old (root-owned) inode even after you replace the path on the host.
 Also verify writability from inside the container: `docker compose exec bot sh -c 'touch <mount-path>/.wtest && rm <mount-path>/.wtest'`.
 
-**Docker tool versions:** `gallery-dl` is pinned to 1.32.4 in the Dockerfile. Version 1.32.9+ has a TikTok regression (403 Forbidden) — retested 2026-09-26 against 1.32.13 on 4 known-failing TikTok photo URLs: 1.32.13 failed all 4 (403) while 1.32.4 succeeded on 1. Do NOT upgrade without testing TikTok first. `yt-dlp` installs from master with curl-cffi for TikTok impersonation support.
+**Docker tool versions:** `gallery-dl` is pinned to 1.32.22 in the Dockerfile + `pyproject.toml`. The pin's history: 1.32.4 was pinned (Aug 2026) against the 1.32.9+ TikTok 403 regression, but TikTok's anti-bot later started blocking the old version instead. Retested 2026-12-10 on 12 log-sourced TikTok URLs (4 photo, 4 video, 4 short): 1.32.4 extracted 0/12 (403 on every live post); 1.32.22 extracted 10/12 and really downloaded 8/10 (2 failures = deleted/private account, identical on both versions). Do NOT upgrade the pin without retesting TikTok (photo, video, and short URLs — extraction AND a real download). `yt-dlp` installs from master with curl-cffi for TikTok impersonation support.
 
 **Add logging to a handler:** Apply `@with_request_logging` decorator from `logging_config`. The decorator automatically logs request lifecycle (received/completed/failed).
 

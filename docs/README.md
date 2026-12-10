@@ -130,7 +130,7 @@ Thin orchestrator, depends on auth, commands, platforms, telegram_utils, downloa
 - `audio_command(update, context)` - Download as MP3 (uses notification tracking for unauthorized users)
 - `_download_and_send(update, context, url, silent, reply_to_message_id)` - Orchestrates download with YouTube size check, error suppression, and `skip_reason` tracking (`unsupported`, `size_limit`, `auth_required`, `metadata_failed`, `fetch_failed`, `download_failed`)
 - `handle_gallery_dl_fallback(update, context, url)` - Tries gallery-dl for unsupported platforms (images then video), silent on failure
-- `handle_url(update, context)` - Main handler: clears stale `_platform`, filters pure playlist URLs, authorization check, detects group/P2P, unauthorized reply-to-bot check in groups (silently ignores), splits supported/unsupported URLs, filters unsupported against gallery-dl domain whitelist, handles reply-to-retry, routes remaining unsupported URLs to gallery-dl fallback
+- `handle_url(update, context)` - Main handler: clears stale `_platform`, filters pure playlist URLs, authorization check, detects group/P2P, unauthorized reply-to-bot check in groups (silently ignores), categorizes URLs into youtube / other-ytdlp / gallery-dl / unsupported buckets (**`get_ytdlp_domains()` is checked before `get_gallery_dl_domains()`** — domains in both lists, e.g. `x.com`, go to yt-dlp), handles reply-to-retry, routes gallery-dl-listed URLs to gallery-dl fallback
 
 ### cookie_upload.py
 Admin-only cookie file upload (document messages), depends on auth, config, cookie_expiry, logging_config, messages:
@@ -151,7 +151,7 @@ Cookie expiry parsing and daily admin alerts, depends on config, logging_config,
 Bot API 10.0 guest mode handler, depends on auth, config, downloader, platforms, utils, logging_config, httpx, cache:
 - `handle_guest(update, context)` - Main handler for `guest_message` updates. Identifies caller via `guest_msg.from_user` (Telegram sends `from`, ptb maps to `from_user`). Auth check via `is_user_allowed()`. Unauthorized users get "You are not authorized" once via `answer_guest_query`, then silently ignored (uses `was_notified_guest()`/`mark_notified_guest()`). Logs unauthorized access to service.jsonl. Reply to bot message without URL is silently ignored. Reply to bot message with no text shows media type (e.g. `[photo]`) in logs. Extracts URLs from tag text OR replied-to message. Platform set from `extract_domain(url)` when `detect_platform()` returns None (for gallery-dl supported sites). Routes to download pipeline.
 - `_safe_answer_guest_query(bot, guest_query_id, result)` - Wrapper around `answer_guest_query()` that catches `BadRequest` when user deletes their message before bot answers. Logs gracefully instead of throwing unhandled exception; the caller logs the request as completed with `skip_reason: "message_deleted"` when it returns False.
-- `_download_and_build_result(url, platform, choice=None)` - Checks cache first (via `cache.get_cached()`, using cache variant `"audio"` for audio requests so audio and video entries coexist). On cache hit, returns cached `file_id` instantly. On miss, routes to platform-specific download: YouTube, TikTok, Instagram, or gallery-dl fallback. For TikTok, fetches metadata before download to get video ID for short URL deduplication. `music.youtube.com` defaults to audio and regular `youtube.com` to video; tag-text keyword overrides (`audio` → MP3 with cache variant `audio`, `video` → video, `both` → link default because guest sends one inline result). Stores result in cache after successful download.
+- `_download_and_build_result(url, platform, choice=None)` - Checks cache first (via `cache.get_cached()`, using cache variant `"audio"` for audio requests so audio and video entries coexist). On cache hit, returns cached `file_id` instantly. On miss, routes to platform-specific download: YouTube, TikTok, Instagram, then — for unknown platforms — **generic yt-dlp first** (`get_ytdlp_domains()`, e.g. `x.com`) and only then gallery-dl fallback (`get_gallery_dl_domains()`; domains in neither list get "Unsupported platform"). For TikTok, fetches metadata before download to get video ID for short URL deduplication. `music.youtube.com` defaults to audio and regular `youtube.com` to video; tag-text keyword overrides (`audio` → MP3 with cache variant `audio`, `video` → video, `both` → link default because guest sends one inline result). Stores result in cache after successful download.
 - `_download_youtube(url)` - Downloads YouTube video, uploads to storage channel, returns `_video_result()`
 - `_download_audio(url)` - Downloads YouTube Music audio as MP3 (metadata for title, no size pre-check), uploads via `sendAudio`, returns `_audio_result()`
 - `_download_media_result(url, platform)` - Downloads TikTok/Instagram content (video -> gallery-dl images -> gallery-dl video). For TikTok, passes `platform="tiktok"` to `download_video()` for referer+cookies, and passes cookies+referer to `get_metadata()`.
@@ -290,8 +290,10 @@ Guest mode (GUEST_MODE_ENABLED=true):
         |   +-- audio keyword, or music link without video keyword -> _download_audio() (cache variant audio)
         |   +-- YouTube (default / video keyword / both) -> _download_youtube()
         |   +-- TikTok/Instagram -> _download_media_result()
-        |   +-- Unknown platform, domain in gallery-dl list -> _gallery_dl_result()
-        |   +-- Unknown platform, domain NOT in list -> "Unsupported platform"
+        |   +-- Unknown platform, domain in yt-dlp list -> _ytdlp_generic_result()
+        |   |   (checked FIRST: domains in both lists, e.g. x.com, go here)
+        |   +-- Unknown platform, not in yt-dlp list, domain in gallery-dl list -> _gallery_dl_result()
+        |   +-- Unknown platform, domain in neither list -> "Unsupported platform"
         |
         +-- Download OK -> _upload_to_telegram() -> get file_id
         |   (handles Telegram photo list response)

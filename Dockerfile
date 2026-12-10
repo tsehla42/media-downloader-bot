@@ -29,14 +29,17 @@ FROM python:${PYTHON_VERSION}-slim
 # picks up fixes within hours instead of waiting for a release. The tradeoff
 # is no reproducibility, but this bot breaks when extractors go stale, so
 # staying current outweighs pinning.
-# gallery-dl: pinned to 1.32.4 — 1.32.9+ broke TikTok extraction. Retested
-# 2026-09-26 against 1.32.13 on 4 known-failing TikTok photo URLs: 1.32.13
-# failed all 4 (403) while 1.32.4 succeeded on 1 — newer is not better.
-# TikTok extractor code is unchanged upstream since Feb 2026 anyway.
+# gallery-dl: pinned to 1.32.22. History: the old 1.32.4 pin (Aug 2026)
+# protected against the 1.32.9+ TikTok 403 regression, but TikTok's anti-bot
+# then moved on and started blocking the OLD version instead. Retested
+# 2026-12-10 on 12 log-sourced TikTok URLs: 1.32.4 extracted 0/12 (403 on
+# every live post) while 1.32.22 extracted 10/12 and really downloaded 8/10
+# (2 failures = deleted/private account, identical on both versions).
+# Always retest TikTok before bumping this pin.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     && rm -rf /var/lib/apt/lists/* \
-    && pip install --no-cache-dir "yt-dlp[default,curl-cffi] @ https://github.com/yt-dlp/yt-dlp/archive/master.tar.gz" "gallery-dl==1.32.4"
+    && pip install --no-cache-dir "yt-dlp[default,curl-cffi] @ https://github.com/yt-dlp/yt-dlp/archive/master.tar.gz" "gallery-dl==1.32.22"
 
 # Deno JS runtime for yt-dlp YouTube extraction
 COPY --from=denoland/deno:latest --chmod=755 /usr/bin/deno /usr/bin/deno

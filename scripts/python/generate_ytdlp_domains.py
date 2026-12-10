@@ -2,7 +2,7 @@
 """Fetch yt-dlp supported sites and generate a domain whitelist.
 
 Usage:
-    python scripts/generate_ytdlp_domains.py
+    python scripts/python/generate_ytdlp_domains.py
 
 Writes src/ytdlp_domains.py with a YTDLP_DOMAINS frozenset.
 The output file is gitignored — regenerate as needed.
@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 
 GITHUB_URL = "https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/supportedsites.md"
-OUTPUT_PATH = Path(__file__).resolve().parent.parent / "src" / "ytdlp_domains.py"
+OUTPUT_PATH = Path(__file__).resolve().parent.parent.parent / "src" / "ytdlp_domains.py"
 
 EXCLUDED_EXTENSIONS = {".php", ".html", ".aspx", ".asp", ".swf", ".jsp", ".do", ".ashx", ".clip", ".xml"}
 
@@ -156,7 +156,7 @@ def write_output(domains: frozenset[str]) -> None:
     domain_lines = ",\n".join(f'    "{d}"' for d in sorted(domains))
     content = f'''"""Auto-generated yt-dlp supported domains. Do not edit manually.
 
-Regenerate: python scripts/generate_ytdlp_domains.py
+Regenerate: python scripts/python/generate_ytdlp_domains.py
 
 # Count: {len(domains)}
 """

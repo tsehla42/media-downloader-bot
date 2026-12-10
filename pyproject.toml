@@ -7,7 +7,7 @@ dependencies = [
     "python-telegram-bot",
     "python-dotenv>=1.0.0",
     "httpx",
-    "gallery-dl==1.32.4",
+    "gallery-dl==1.32.22",
 ]
 
 [dependency-groups]

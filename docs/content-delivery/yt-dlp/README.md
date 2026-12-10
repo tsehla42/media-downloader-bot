@@ -67,6 +67,12 @@ in `src/downloader.py`. `VIDEO_FORMAT_SELECTOR` (the default) and
 - **Size-capped before uncapped** — yt-dlp drops formats over the limit and
   picks the best remaining, descending the quality ladder in one step
   (1080p > 50MB → 720p → 480p → ...).
+- **"Best under the cap", not "small"** — the selector only descends the
+  ladder when the top format exceeds 50MB. If the highest rendition fits
+  under the cap, it ships at full size — e.g. a 4K X/Twitter clip whose
+  best format is ~34MB downloads as 34MB even though 720p (~5MB) and
+  1080p (~11–26MB) renditions exist. Large files close to 50MB are
+  expected behavior, not a bug.
 - **Catch-all branches** — a low-quality or non-iOS video beats an error:
   something is always sent when a format exists.
 

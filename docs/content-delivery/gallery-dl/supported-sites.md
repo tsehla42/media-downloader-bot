@@ -54,7 +54,9 @@ else:
 - 500px
 
 ### Social Media
-- Twitter/X
+- Twitter/X — **listed here but actually downloaded by yt-dlp**: `x.com`/`twitter.com`
+  are in both whitelists and `get_ytdlp_domains()` is checked first (see
+  [Fallback Strategy](fallback-strategy.md) → Domain Precedence)
 - Reddit
 - Tumblr
 - Pinterest

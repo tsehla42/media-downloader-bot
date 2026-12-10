@@ -23,33 +23,40 @@ The bot uses a fallback strategy:
 ## Fallback Logic
 
 ```python
-# src/handlers.py
-@with_request_logging
-async def handle_url(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Handle URL message."""
-    # Authorization check
-    if not is_authorized(update):
-        return
+# src/handlers.py (inside handle_url)
+# Categorize URLs by domain support
+ytdlp_domains = get_ytdlp_domains()
+gallery_dl_domains = get_gallery_dl_domains()
 
-    text = update.message.text.strip()
-    urls = extract_urls(text)
+youtube_urls, other_ytdlp_urls, gallery_dl_urls, unsupported_urls = [], [], [], []
 
-    # Split into supported (YT/TT/IG) and unsupported URLs
-    supported_urls = [url for url in urls if detect_platform(url)]
-    unsupported_urls = [url for url in urls if not detect_platform(url)]
-
-    # Platform-specific handlers
-    for url in supported_urls:
-        await _download_and_send(update, context, url)
-
-    # Filter unsupported URLs against gallery-dl domain whitelist
-    gallery_dl_domains = get_gallery_dl_domains()
-    unsupported_urls = [url for url in unsupported_urls if extract_domain(url) in gallery_dl_domains]
-
-    # Process remaining unsupported URLs via gallery-dl fallback
-    for url in unsupported_urls:
-        await handle_gallery_dl_fallback(update, context, url)
+for url in urls:
+    domain = extract_domain(url)
+    platform = detect_platform(url)
+    if platform == "youtube":
+        youtube_urls.append(url)
+    elif platform in ("tiktok", "instagram"):
+        other_ytdlp_urls.append(url)          # platform-specific handlers
+    elif domain in ytdlp_domains:
+        other_ytdlp_urls.append(url)          # generic yt-dlp  <-- checked FIRST
+    elif domain in gallery_dl_domains:
+        gallery_dl_urls.append(url)           # gallery-dl fallback
+    else:
+        unsupported_urls.append(url)          # skip: skip_reason "unsupported"
 ```
+
+## Domain Precedence — yt-dlp Wins Ties
+
+Many domains appear in **both** generated whitelists (`src/ytdlp_domains.py` and
+`src/gallery_dl_domains.py`) — `x.com`/`twitter.com` is the prominent example.
+Because `get_ytdlp_domains()` is checked before `get_gallery_dl_domains()` in both
+`handle_url()` (P2P/groups) and `_download_and_build_result()` (guest mode),
+**such domains are always downloaded by yt-dlp**; gallery-dl only sees domains
+that yt-dlp does not list.
+
+Practical consequence: those downloads go through `VIDEO_FORMAT_SELECTOR`
+("best quality under 50MB"), so a large-but-legal file (e.g. a 4K X/Twitter clip
+around 34MB) is expected behavior, not a gallery-dl issue.
 
 ## Domain Whitelist Check
 
